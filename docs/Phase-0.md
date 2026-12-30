@@ -28,3 +28,40 @@ Run `python3 -m phase0.https` after setup. OpenSSL generates two temporary self-
 The accepted run checks the protected read refusal, a permitted read, a scratch edit and rejection of the edit. Three more runs check an untrusted certificate, an incorrect server identity and an invalid upstream key. Each requires an explicit refusal, zero accepted provider calls and unchanged files. See [expected output](https-trial.txt).
 
 Use synthetic data only. The broker forwards the request body and buffers up to 1 MiB of response data. It does not implement live provider streaming, authenticate a human reviewer or validate a provider account. The earlier HTTP fixtures remain separate experiments. There is no HTTP fallback in this trial.
+
+## Signed review experiment
+
+Run `python3 -m phase0.signed` with the HTTPS prerequisites and OpenSSH's `ssh-keygen`. This automated check generates disposable Ed25519 keys outside the sandbox. It tests a different signer, a changed target, a different run and a valid signature submitted twice. See [expected output](signed-trial.txt).
+
+### Manual check with two terminals
+
+Use a disposable test key. The following first-terminal commands create one in a temporary directory and print its path. Keep the private key outside the project. Only the public key is passed to AirSign.
+
+```bash
+review_dir=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$review_dir/reviewer"
+echo "$review_dir/reviewer"
+python3 -m phase0.signed review "$review_dir/reviewer.pub"
+```
+
+The CLI exits before review. AirSign displays the exact JSON request and its temporary path. In the second terminal, replace KEY with the printed private key path and REQUEST with the printed approval.json path. Read the file first. Check the reviewer fingerprint, mandate, target and full before and after text.
+
+```bash
+ssh-keygen -lf KEY.pub
+cat REQUEST
+```
+
+If you agree, sign that exact file in the second terminal.
+
+```bash
+ssh-keygen -Y sign -f KEY -n airsign-fixture-approval-v1 REQUEST
+```
+
+Return to the first terminal and enter `APPLY`. The 60-second window includes signing and verification. Pressing Enter alone rejects. After the demo, remove the disposable key in the first terminal.
+
+```bash
+rm -- "$review_dir/reviewer" "$review_dir/reviewer.pub"
+rmdir -- "$review_dir"
+```
+
+The controller verifies the signature against its original request and rechecks the files and mandate. A single attempt consumes the request even on failure. A fresh request gets a random identifier, including after restart. The controller holds pending decisions in memory. The fingerprint identifies the supplied key. Linking keys to trusted people or team roles requires separate enrollment. This profile uses a temporary synthetic project with no concurrent external writers. The earlier unsigned profiles remain independent baseline experiments.

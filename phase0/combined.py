@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from .containment import LIBDIR, PYTHON, base_mounts
@@ -140,12 +141,11 @@ def execute(args):
     )
 
 
-def trial(broken, approved, *, transport=None):
-    if type(broken) is not bool or (
-        approved is not None and type(approved) is not bool
-    ):
-        raise ValueError("Expected explicit test decisions")
-
+@contextmanager
+def candidate(broken, *, transport=None):
+    """Yield the checked, disposable edit only after the CLI has exited."""
+    if type(broken) is not bool:
+        raise ValueError("Expected explicit hook mode")
     with fixture() as original:
         verify(original)
         work = original.parent / "projection"
@@ -168,6 +168,16 @@ def trial(broken, approved, *, transport=None):
             raise RuntimeError("Original HEAD changed")
         verify(original)
         inspect(work, changed=True)
+        yield original, work
+
+
+def trial(broken, approved, *, transport=None):
+    if type(broken) is not bool or (
+        approved is not None and type(approved) is not bool
+    ):
+        raise ValueError("Expected explicit test decisions")
+
+    with candidate(broken, transport=transport) as (original, work):
         if approved is None:
             approved = review()
         if promote(original, work, approved=approved) is not approved:

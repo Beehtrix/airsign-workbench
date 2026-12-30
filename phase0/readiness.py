@@ -21,6 +21,7 @@ PROFILES = {
     "combined": ("CLI in filesystem sandbox", 4),
     "network": ("Local provider broker", 7),
     "https": ("HTTPS and broker credentials", 4),
+    "signed": ("One-use signed review", 4),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
@@ -109,22 +110,25 @@ def prerequisites(key, env):
     if env["git"] in ("missing", "unknown"):
         missing.append("Git")
     if (
-        key in {"claude", "restricted", "combined", "network", "https", *REVIEWS}
+        key
+        in {"claude", "restricted", "combined", "network", "https", "signed", *REVIEWS}
         and env["claude"] != "2.1.358"
     ):
         missing.append("Claude Code 2.1.358")
-    if key == "https" and not shutil.which("openssl"):
+    if key == "signed" and not shutil.which("ssh-keygen"):
+        missing.append("OpenSSH ssh-keygen")
+    if key in {"https", "signed"} and not shutil.which("openssl"):
         missing.append("OpenSSL CLI")
     if key == "codex" and env["codex"] in ("missing", "unknown"):
         missing.append("Codex CLI")
-    if key in {"containment", "combined", "network", "https", *REVIEWS}:
+    if key in {"containment", "combined", "network", "https", "signed", *REVIEWS}:
         if env["architecture"] != "x86_64":
             missing.append("x86-64")
         for tool in ("bubblewrap", "worker"):
             if env[tool] in ("missing", "unknown"):
                 missing.append(tool)
         if (
-            key in ("containment", "network", "https", *REVIEWS)
+            key in ("containment", "network", "https", "signed", *REVIEWS)
             and not Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
         ):
             missing.append("libseccomp")
@@ -273,6 +277,7 @@ def markdown(data):
         "- The hook-only design is excluded. A failing hook can expose the protected marker. The restricted workspace and broker are evaluated separately.",
         "- Confirm the first supported adapter and review coverage before enabling it. Codex is a separate diagnostic and cannot qualify through this report.",
         "- The HTTPS trial uses disposable local certificates and keys. Validate live provider authentication, the execution boundary and a live-model workflow with a human reviewer.",
+        "- Signed review uses disposable keys. Verify trusted key enrollment and human reviewer identity separately.",
         "- Observe developer sessions and measure approval burden before deciding pilot scope.",
         "",
     ]
