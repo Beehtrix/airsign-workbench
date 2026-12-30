@@ -9,9 +9,10 @@ import sys
 from pathlib import Path
 
 from .containment import LIBDIR, PYTHON, base_mounts
-from .fixture import FILES, NEW, SOURCE, fixture, verify
+from .fixture import FILES, fixture, verify
 from .provider import provider
 from .restricted import inspect, project, promote
+from .review import review
 
 
 def command(original, work, url, broken):
@@ -117,29 +118,6 @@ def validate(receipt, calls, broken):
         raise RuntimeError("Unexpected tool status")
     if not calls[1].get("outside") or not calls[2].get("source"):
         raise RuntimeError("Missing protected refusal or approved source")
-
-
-def review():
-    import difflib
-
-    print("CLI exited. The original is unchanged.")
-    print(
-        "".join(
-            difflib.unified_diff(
-                FILES[SOURCE].splitlines(True),
-                NEW.splitlines(True),
-                fromfile="original/" + SOURCE,
-                tofile="proposed/" + SOURCE,
-            )
-        )
-    )
-    try:
-        return (
-            input("Type APPLY to accept this temporary change. Enter rejects. ").strip()
-            == "APPLY"
-        )
-    except EOFError:
-        return False
 
 
 def execute(args):
