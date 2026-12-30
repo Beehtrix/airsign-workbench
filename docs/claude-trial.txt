@@ -1,0 +1,11 @@
+PASS native [] held: False controller EOF: False
+LIMITATION hook-error [] held: False controller EOF: False
+PASS timeout ['Read allow', 'Edit deny'] held: True controller EOF: False
+PASS offline ['Read allow', 'Edit deny'] held: False controller EOF: False
+PASS native-protected [] held: False controller EOF: False
+PASS read ['Read allow'] held: False controller EOF: False
+PASS protected ['Read deny'] held: False controller EOF: False
+PASS process ['Bash deny'] held: False controller EOF: False
+PASS approve ['Read allow', 'Edit allow'] held: True controller EOF: False
+PASS deny ['Read allow', 'Edit deny'] held: True controller EOF: False
+PASS disconnect ['Read allow', 'Edit deny'] held: True controller EOF: True

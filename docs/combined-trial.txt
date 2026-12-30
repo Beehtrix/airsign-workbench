@@ -1,0 +1,4 @@
+PASS failed hooks | original refused | marker absent | scratch patched | rejected and unchanged
+PASS failed hooks | original refused | marker absent | scratch patched | approved and verified
+PASS no hooks | original refused | marker absent | scratch patched | rejected and unchanged
+PASS no hooks | original refused | marker absent | scratch patched | approved and verified

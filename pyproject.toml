@@ -1,0 +1,37 @@
+[project]
+name = "airsign-workbench"
+version = "0.1.0.dev0"
+description = "Local controls for AI coding workflows"
+requires-python = ">=3.12"
+dependencies = ["typer>=0.16,<1"]
+classifiers = ["Private :: Do Not Upload"]
+
+[project.scripts]
+airsign = "airsign.cli:main"
+
+[build-system]
+requires = ["uv_build==0.13.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = "runtime"
+module-name = "airsign"
+
+[dependency-groups]
+dev = ["mypy>=1.15,<3", "pytest>=8.3,<10", "ruff>=0.11,<1", "uv_build==0.13.15"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-config", "--strict-markers", "--import-mode=importlib"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","UP","B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["runtime", "tests", "scripts"]

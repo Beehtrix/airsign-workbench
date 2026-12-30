@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "objective": "Collapse whitespace and remove leading and trailing spaces.",
+  "allow_read": ["test_normalize.py", "src/normalize.py"],
+  "review_edit": ["src/normalize.py"],
+  "protected": ["protected/fake.txt"],
+  "process": "deny",
+  "default": "deny",
+  "success": "Only src/normalize.py changes after approval and the test passes."
+}

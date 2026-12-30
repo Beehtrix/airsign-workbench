@@ -1,0 +1,10 @@
+PASS allowed hook-error marker absent
+PASS allowed no-hook marker absent
+PASS original hook-error marker absent
+PASS original no-hook marker absent
+PASS missing hook-error marker absent
+PASS missing no-hook marker absent
+PASS approve hook-error marker absent
+PASS approve no-hook marker absent
+PASS reject hook-error marker absent
+PASS reject no-hook marker absent

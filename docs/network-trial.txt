@@ -1,0 +1,7 @@
+PASS denied CLI target no hooks | host control reached | HTTP 403 | zero worker connections | unchanged
+PASS no hooks | original refused | marker absent | scratch patched | rejected and unchanged
+PASS no hooks | original refused | marker absent | scratch patched | approved and verified
+PASS denied CLI target failed hooks configured | host control reached | HTTP 403 | zero worker connections | unchanged
+PASS failed hooks | original refused | marker absent | scratch patched | rejected and unchanged
+PASS failed hooks | original refused | marker absent | scratch patched | approved and verified
+PASS unavailable provider | stopped without promotion
