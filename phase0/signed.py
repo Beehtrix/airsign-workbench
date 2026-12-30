@@ -1,10 +1,10 @@
 """One-use signed decisions for the fixed Linux fixture only."""
 
-import base64
-import hashlib
+import argparse
 import json
 import os
 import secrets
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -17,22 +17,10 @@ from . import combined, https
 from .fixture import MANDATE, SOURCE, verify
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
+from .reviewers import Roster
 
 NAMESPACE = "airsign-fixture-approval-v1"
 LIMIT = 4096
-
-
-def identity(public):
-    fields = public.split()
-    if len(fields) < 2 or fields[0] != "ssh-ed25519" or len(public.splitlines()) != 1:
-        raise ValueError("Expected one Ed25519 public key")
-    blob = base64.b64decode(fields[1], validate=True)
-    if len(blob) != 51 or not blob.startswith(
-        b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
-    ):
-        raise ValueError("Invalid Ed25519 public key")
-    fingerprint = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
-    return "SHA256:" + fingerprint, " ".join(fields[:2])
 
 
 def valid_signature(public, message, signature):
@@ -67,10 +55,12 @@ def valid_signature(public, message, signature):
 class Pending:
     """A single attempt consumes the challenge, including on refusal or failure."""
 
-    def __init__(self, original, work, public):
+    def __init__(self, original, work, roster, name):
         self._original = original
         self._work = work
-        self.reviewer, self._public = identity(public)
+        self._roster = roster
+        self._grant = roster.lookup(name)
+        self.reviewer = self._grant.fingerprint
         self._run = secrets.token_hex(24)
         self._lock = threading.Lock()
         self._used = False
@@ -85,6 +75,9 @@ class Pending:
             "scope": NAMESPACE,
             "run": self._run,
             "reviewer": self.reviewer,
+            "name": self._grant.name,
+            "workspace": self._grant.workspace,
+            "enrollment": self._grant.enrollment,
             "mandate": MANDATE,
             "target": SOURCE,
             "before": (self._original / SOURCE).read_bytes().decode(),
@@ -104,13 +97,16 @@ class Pending:
         try:
             if time.monotonic() >= self._deadline:
                 return False
-            if not valid_signature(self._public, self._message, signature):
+            if not valid_signature(self._grant.public, self._message, signature):
                 return False
             if self._snapshot() != self._message or time.monotonic() >= self._deadline:
                 return False
-        except (OSError, ValueError, subprocess.SubprocessError):
+            with self._roster.authorize(self._grant):
+                if time.monotonic() >= self._deadline:
+                    return False
+                return promote(self._original, self._work, approved=True)
+        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
             return False
-        return promote(self._original, self._work, approved=True)
 
 
 def disposable_key(directory, name):
@@ -139,12 +135,14 @@ def trial():
         key = disposable_key(Path(tmp), "trusted")
         other = disposable_key(Path(tmp), "other")
         public = key.with_suffix(".pub").read_text()
+        roster = Roster(Path.cwd(), Path(tmp) / "state")
+        roster.enroll("demo", public)
         with combined.candidate(True, transport=https.transport) as (original, work):
             for name, signer, change in [
                 ("wrong reviewer", other, False),
                 ("changed target", key, True),
             ]:
-                pending = Pending(original, work, public)
+                pending = Pending(original, work, roster, "demo")
                 message = pending.message
                 if change:
                     message = message.replace(SOURCE.encode(), b"other.py")
@@ -152,12 +150,20 @@ def trial():
                     raise RuntimeError("Unexpected approval")
                 verify(original)
                 print(f"PASS {name} | original unchanged")
-            pending = Pending(original, work, public)
+            pending = Pending(original, work, roster, "demo")
             proof = sign(key, pending.message)
-            if Pending(original, work, public).apply(proof):
+            if Pending(original, work, roster, "demo").apply(proof):
                 raise RuntimeError("Cross-run approval")
             verify(original)
             print("PASS different run | original unchanged")
+            roster.revoke("demo")
+            roster.enroll("demo", public)
+            if pending.apply(proof):
+                raise RuntimeError("Revoked approval survived re-enrollment")
+            verify(original)
+            print("PASS revoked enrollment | original unchanged")
+            pending = Pending(original, work, roster, "demo")
+            proof = sign(key, pending.message)
             if not pending.apply(proof) or pending.apply(proof):
                 raise RuntimeError("Expected exactly one promotion")
             verify(original, fixed=True)
@@ -174,10 +180,10 @@ def read_proof(path):
         os.close(fd)
 
 
-def manual(public):
-    identity(public)
+def manual(roster, name):
+    roster.lookup(name)
     with combined.candidate(True, transport=https.transport) as (original, work):
-        pending = Pending(original, work, public)
+        pending = Pending(original, work, roster, name)
         with tempfile.TemporaryDirectory() as tmp:
             request = Path(tmp) / "approval.json"
             request.write_bytes(pending.message)
@@ -199,10 +205,36 @@ def manual(public):
             return 0 if approved else 1
 
 
-if __name__ == "__main__":
-    if len(sys.argv) == 1:
+def main():
+    parser = argparse.ArgumentParser(
+        description="Manage signed fixture reviews in the current directory."
+    )
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("list")
+    for action in ("enroll", "revoke", "review"):
+        command = commands.add_parser(action)
+        command.add_argument("name")
+        if action == "enroll":
+            command.add_argument("public_key", type=Path)
+    args = parser.parse_args()
+    if args.command is None:
         trial()
-    elif len(sys.argv) == 3 and sys.argv[1] == "review":
-        sys.exit(manual(Path(sys.argv[2]).read_text()))
-    else:
-        raise SystemExit("Usage: python -m phase0.signed [review PUBLIC_KEY]")
+        return 0
+    try:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        roster = Roster(Path.cwd(), state / "airsign-review-fixture")
+        if args.command == "review":
+            return manual(roster, args.name)
+        if args.command == "enroll":
+            roster.enroll(args.name, args.public_key.read_text())
+        elif args.command == "revoke":
+            roster.revoke(args.name)
+        for grant in roster.active():
+            print(grant.name, grant.fingerprint)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        parser.error(str(error))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

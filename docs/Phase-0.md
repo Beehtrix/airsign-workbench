@@ -31,7 +31,7 @@ Use synthetic data only. The broker forwards the request body and buffers up to 
 
 ## Signed review experiment
 
-Run `python3 -m phase0.signed` with the HTTPS prerequisites and OpenSSH's `ssh-keygen`. This automated check generates disposable Ed25519 keys outside the sandbox. It tests a different signer, a changed target, a different run and a valid signature submitted twice. See [expected output](signed-trial.txt).
+Run `python3 -m phase0.signed` with the HTTPS prerequisites and OpenSSH's `ssh-keygen`. This automated check generates disposable Ed25519 keys outside the sandbox. It tests a different signer, a changed target, a different run, revocation followed by re-enrollment and a valid signature submitted twice. See [expected output](signed-trial.txt).
 
 ### Manual check with two terminals
 
@@ -41,10 +41,13 @@ Use a disposable test key. The following first-terminal commands create one in a
 review_dir=$(mktemp -d)
 ssh-keygen -q -t ed25519 -N '' -f "$review_dir/reviewer"
 echo "$review_dir/reviewer"
-python3 -m phase0.signed review "$review_dir/reviewer.pub"
+ssh-keygen -lf "$review_dir/reviewer.pub"
+python3 -m phase0.signed enroll demo "$review_dir/reviewer.pub"
+python3 -m phase0.signed list
+python3 -m phase0.signed review demo
 ```
 
-The CLI exits before review. AirSign displays the exact JSON request and its temporary path. In the second terminal, replace KEY with the printed private key path and REQUEST with the printed approval.json path. Read the file first. Check the reviewer fingerprint, mandate, target and full before and after text.
+Check the enrolled fingerprint against the key fingerprint before starting review. The agent CLI exits before review. AirSign displays the exact JSON request and its temporary path. In the second terminal, replace KEY with the printed private key path and REQUEST with the printed approval.json path. Read the file first. Check the workspace path, reviewer name, fingerprint, mandate, target and full before and after text.
 
 ```bash
 ssh-keygen -lf KEY.pub
@@ -57,11 +60,21 @@ If you agree, sign that exact file in the second terminal.
 ssh-keygen -Y sign -f KEY -n airsign-fixture-approval-v1 REQUEST
 ```
 
-Return to the first terminal and enter `APPLY`. The 60-second window includes signing and verification. Pressing Enter alone rejects. After the demo, remove the disposable key in the first terminal.
+Return to the first terminal and enter `APPLY`. The 60-second window includes signing and verification. Pressing Enter alone rejects. After the demo, revoke the reviewer and remove the disposable key in the first terminal.
 
 ```bash
+python3 -m phase0.signed revoke demo
 rm -- "$review_dir/reviewer" "$review_dir/reviewer.pub"
 rmdir -- "$review_dir"
 ```
 
-The controller verifies the signature against its original request and rechecks the files and mandate. A single attempt consumes the request even on failure. A fresh request gets a random identifier, including after restart. The controller holds pending decisions in memory. The fingerprint identifies the supplied key. Linking keys to trusted people or team roles requires separate enrollment. This profile uses a temporary synthetic project with no concurrent external writers. The earlier unsigned profiles remain independent baseline experiments.
+The controller verifies the signature against its original request and rechecks the files and mandate. A single attempt consumes the request even on failure. A fresh request gets a random identifier, including after restart. The controller holds pending decisions in memory. The fingerprint identifies the enrolled key. This profile uses a temporary synthetic project with no concurrent external writers. The earlier unsigned profiles remain independent baseline experiments.
+
+
+### Reviewer access and revocation
+
+Run the commands from the same directory. The canonical directory path identifies the workspace. The exercise still edits only a disposable fixture. Reviewer names start with a lowercase letter and can contain lowercase letters, digits, underscores and hyphens up to 48 characters. Each name and fingerprint can appear only once per workspace. Revoke an existing entry before replacing it.
+
+The controller stores public keys and enrollment IDs in a private SQLite database under `$XDG_STATE_HOME/airsign-review-fixture` or `~/.local/state/airsign-review-fixture`. Keep this directory outside the workspace. The local OS account controls enrollment. Anyone running as that account can administer the roster. The experiment does not verify a person's identity or provide team roles. Reusing a directory path also reuses its roster.
+
+To test revocation, sign a pending request, run `python3 -m phase0.signed revoke demo` in the same workspace from another terminal, then submit `APPLY`. The pending edit is rejected, even if you enroll the same key again before submission. Request a new review after re-enrollment. The final enrollment check and edit share a database write lock. If an edit has already acquired that lock, revocation waits for it and cannot undo it. The unsigned baseline commands remain separate from this experiment.

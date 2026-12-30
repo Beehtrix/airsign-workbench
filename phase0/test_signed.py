@@ -10,6 +10,7 @@ from unittest.mock import patch
 from . import signed
 from .fixture import MANDATE, NEW, SOURCE, fixture, verify
 from .restricted import project
+from .reviewers import Roster, identity
 
 
 class SignedTests(unittest.TestCase):
@@ -21,7 +22,9 @@ class SignedTests(unittest.TestCase):
         self.work = self.original.parent / "projection"
         project(self.original, self.work)
         (self.work / SOURCE).write_text(NEW)
-        self.pending = signed.Pending(self.original, self.work, self.public)
+        self.roster = Roster(self.original, directory / "state")
+        self.roster.enroll("alice", self.public)
+        self.pending = signed.Pending(self.original, self.work, self.roster, "alice")
         self.signature = signed.sign(self.key, self.pending.message)
 
     def test_concurrent_single_use(self):
@@ -38,7 +41,7 @@ class SignedTests(unittest.TestCase):
     def test_wrong_key_and_replay(self):
         other = signed.disposable_key(self.key.parent, "other")
         self.assertFalse(self.pending.apply(signed.sign(other, self.pending.message)))
-        new = signed.Pending(self.original, self.work, self.public)
+        new = signed.Pending(self.original, self.work, self.roster, "alice")
         self.assertFalse(new.apply(self.signature))
         verify(self.original)
 
@@ -69,7 +72,7 @@ class SignedTests(unittest.TestCase):
     def test_malformed_key_and_unsafe_proof_files(self):
         for key in ("", self.public + self.public, "ssh-ed25519 AAAA"):
             with self.assertRaises(ValueError):
-                signed.identity(key)
+                identity(key)
         fifo = self.key.parent / "fifo"
         os.mkfifo(fifo)
         self.assertEqual(signed.read_proof(fifo), b"")
@@ -81,4 +84,72 @@ class SignedTests(unittest.TestCase):
     def test_verifier_failure(self):
         with patch.object(signed, "valid_signature", side_effect=OSError):
             self.assertFalse(self.pending.apply(self.signature))
+        verify(self.original)
+
+    def test_revoked_before_use(self):
+        other = Roster(self.original, self.roster.directory)
+        other.revoke("alice")
+        self.assertFalse(self.pending.apply(self.signature))
+        with self.assertRaises(ValueError):
+            signed.Pending(self.original, self.work, self.roster, "alice")
+        verify(self.original)
+
+    def test_same_key_reenrollment_requires_new_signature(self):
+        self.roster.revoke("alice")
+        self.roster.enroll("alice", self.public)
+        self.assertFalse(self.pending.apply(self.signature))
+        new = signed.Pending(self.original, self.work, self.roster, "alice")
+        self.assertTrue(new.apply(signed.sign(self.key, new.message)))
+
+    def test_revoke_during_signature_verification(self):
+        check = signed.valid_signature
+
+        def revoke(*args):
+            valid = check(*args)
+            self.roster.revoke("alice")
+            return valid
+
+        with patch.object(signed, "valid_signature", side_effect=revoke):
+            self.assertFalse(self.pending.apply(self.signature))
+        verify(self.original)
+
+    def test_workspace_isolation(self):
+        other = Roster(self.work, self.roster.directory)
+        self.assertEqual(other.active(), [])
+        with self.assertRaises(ValueError):
+            other.revoke("alice")
+        other.enroll("alice", self.public)
+        with (
+            self.assertRaises(ValueError),
+            other.authorize(self.roster.lookup("alice")),
+        ):
+            self.fail("Cross-workspace grant")
+        other.revoke("alice")
+        self.assertTrue(self.pending.apply(self.signature))
+
+    def test_no_implicit_replacement(self):
+        key = signed.disposable_key(self.key.parent, "alternate")
+        for name, public in [
+            ("alice", key.with_suffix(".pub").read_text()),
+            ("bob", self.public),
+            ("Bad name", self.public),
+        ]:
+            with self.assertRaises(ValueError):
+                self.roster.enroll(name, public)
+        self.assertEqual(len(self.roster.active()), 1)
+        self.assertTrue(self.pending.apply(self.signature))
+
+    def test_private_storage(self):
+        with self.assertRaises(ValueError):
+            Roster(self.original, self.original / "state")
+        self.roster.directory.chmod(0o755)
+        with self.assertRaises(ValueError):
+            self.roster.active()
+        self.roster.directory.chmod(0o700)
+        self.roster.path.chmod(0o644)
+        self.assertFalse(self.pending.apply(self.signature))
+
+    def test_missing_database_invalidates_approval(self):
+        self.roster.path.unlink()
+        self.assertFalse(self.pending.apply(self.signature))
         verify(self.original)
