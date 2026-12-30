@@ -32,24 +32,33 @@ class Limits(Record):
     max_seconds: Positive
 
 
+def valid_path(raw: str) -> bool:
+    path = PurePosixPath(raw)
+    return not (
+        not raw
+        or raw != raw.strip()
+        or not raw.isprintable()
+        or not path.parts
+        or str(path) != raw
+        or path.is_absolute()
+        or ".." in path.parts
+        or any(c in raw for c in "\\:*?[]")
+    )
+
+
+PathText = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=4096)]
+
+
 class Scope(Record):
-    read: tuple[Text, ...] = ()
-    edit_with_review: tuple[Text, ...] = ()
-    exclude: tuple[Text, ...] = ()
+    read: tuple[PathText, ...] = ()
+    edit_with_review: tuple[PathText, ...] = ()
+    exclude: tuple[PathText, ...] = ()
 
     @field_validator("read", "edit_with_review", "exclude")
     @classmethod
     def paths(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         for value in values:
-            path = PurePosixPath(value)
-            if (
-                path.is_absolute()
-                or not path.parts
-                or ".." in path.parts
-                or str(path) != value
-                or any(ch in value for ch in "\\:*?[]")
-                or not value.isprintable()
-            ):
+            if not valid_path(value):
                 raise ValueError("Use literal, normalized project-relative paths")
         if len(set(values)) != len(values):
             raise ValueError("Repeated path")

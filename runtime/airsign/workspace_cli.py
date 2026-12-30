@@ -96,3 +96,28 @@ def revise(
             session_id, expected, Mandate.model_validate_json(mandate.read_bytes())
         )
     typer.echo(result.model_dump_json(indent=2))
+
+
+@sessions.command()
+def preview(
+    session_id: UUID,
+    operation: str,
+    path: str,
+    actions_used: Annotated[int, typer.Option(min=0)],
+    elapsed_seconds: Annotated[int, typer.Option(min=0)],
+    root: Root = Path("."),
+) -> None:
+    """Preview one action using the latest session and hypothetical usage."""
+    from .policy import VERSION, Request, Usage, evaluate
+
+    with local(root) as store:
+        session = store.get(session_id)
+        request = Request(
+            binding=session.binding,
+            agent_instance_id=session.agent.instance_id,
+            operation=operation,
+            path=path,
+        )
+        usage = Usage(actions_used=actions_used, elapsed_seconds=elapsed_seconds)
+        decision = evaluate(session, request, usage, policy_version=VERSION)
+    typer.echo(decision.model_dump_json(indent=2))

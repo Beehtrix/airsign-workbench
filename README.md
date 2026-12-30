@@ -43,6 +43,20 @@ The [sample mandate](examples/mandate.json) declares literal relative paths, exc
 
 On Linux the local registry is stored as plain SQLite data in `$XDG_STATE_HOME/airsign/registry.sqlite3` or `~/.local/state/airsign/registry.sqlite3`. It includes the owner identifier, absolute project path and full mandate history. Keep credentials out of mandate files. IDs identify records and do not authenticate users.
 
+## Preview a policy decision
+
+Use the session ID from the sample above. Enter the number of actions already used and elapsed seconds to simulate a point in the session.
+
+```bash
+uv run --offline --locked airsign session preview SESSION_ID edit src/normalize.py --actions-used 0 --elapsed-seconds 10
+```
+
+The sample returns `review` with medium risk and rule `edit.listed`. Reading that same file returns `allow` with low risk. When the 12-action budget is exhausted, both operations return `deny` with high risk.
+
+The local-v1 policy uses exact file names. Exclusions include descendant paths. The policy denies unsupported operations, unknown policy versions, mismatched identities, exhausted limits, invalid paths, Git metadata and environment files. The decision records the rule, reason, usage, session binding and proposed action. A successful CLI exit indicates a completed preview. Inspect the JSON outcome to see the decision.
+
+This is a simulation. Usage comes from the operator. The preview does not reserve budget, inspect filesystem links, grant approval or execute an action.
+
 ## Experiments
 
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
