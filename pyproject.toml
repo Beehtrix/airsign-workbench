@@ -3,7 +3,7 @@ name = "airsign-workbench"
 version = "0.1.0.dev0"
 description = "Local controls for AI coding workflows"
 requires-python = ">=3.12"
-dependencies = ["typer>=0.16,<1"]
+dependencies = ["pydantic>=2.11,<3", "typer>=0.16,<1"]
 classifiers = ["Private :: Do Not Upload"]
 
 [project.scripts]
