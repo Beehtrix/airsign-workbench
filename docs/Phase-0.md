@@ -103,3 +103,29 @@ For a successful edit, look for `requested`, `approved` and `applied` in that or
 Enrollment and revocation commit with their history entries. Approval commits before the file write. If approval cannot be recorded, the controller skips the edit. If result storage fails after the write, the controller reports an unknown outcome. History never reruns a request. The database is writable by the local owner and offers no independent proof against tampering.
 
 The history command omits workspace paths, raw files, signatures, keys and exception details. The private SQLite database still stores the workspace path and the roster stores active public keys. History retains reviewer names and fingerprints after revocation. The automated trial uses temporary storage. Manual reviews use persistent state.
+
+### Recover an interrupted signed edit
+
+From the same workspace, OS account and state directory, run the following after an unexpected controller exit.
+
+```bash
+python3 -m phase0.signed recover
+python3 -m phase0.signed history
+```
+
+Recovery inspects the single synthetic target on disk. It never launches the agent, runs project code, writes to the target or submits another approval. It prints one JSON line per recovered request. Match the request ID to the history entry. A second invocation prints nothing for an already recorded observation.
+
+| Observation | Meaning |
+| --- | --- |
+| `observed_before` | Current bytes match the original. |
+| `observed_after` | Current bytes match the approved edit. |
+| `observed_conflict` | Current bytes match neither version. Preserve them for inspection. |
+| `observed_unavailable` | Evidence is missing, unsafe to read or belongs to another file. The outcome remains unknown. |
+
+An observation describes the current file. It cannot establish who wrote it, whether it changed and was reverted, or whether tests passed. Only the original controller can record `applied`. Do not retry an uncertain operation automatically.
+
+The approval transaction saves the temporary fixture path, filesystem identities and expected hashes in private SQLite state. The terminal event or recovery observation removes this metadata in the same transaction. Even an unavailable observation closes the recovery attempt. Cleanup of the temporary directory can make inspection impossible. Approvals recorded before this feature lack recovery metadata and remain unconfirmed. The owner can edit local state. Use this experiment with disposable data and no concurrent external writers.
+
+Recovery requires an exclusive Linux directory lock across the local review store. A busy controller prevents recovery. If the history write fails, rerun recovery once storage is available. The observation and metadata removal roll back together.
+
+Run `python3 -m unittest phase0.test_recovery` to exercise abrupt process exits before a write, after a partial write and after a verified edit but before its result commits.
