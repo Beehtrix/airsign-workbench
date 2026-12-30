@@ -1,6 +1,9 @@
 """Exercise signing and promotion without a provider or a user key."""
 
+import hashlib
+import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -147,9 +150,95 @@ class SignedTests(unittest.TestCase):
             self.roster.active()
         self.roster.directory.chmod(0o700)
         self.roster.path.chmod(0o644)
-        self.assertFalse(self.pending.apply(self.signature))
+        with patch("sys.stderr") as errors:
+            self.assertFalse(self.pending.apply(self.signature))
+            errors.write.assert_called()
 
     def test_missing_database_invalidates_approval(self):
         self.roster.path.unlink()
-        self.assertFalse(self.pending.apply(self.signature))
+        with patch("sys.stderr") as errors:
+            self.assertFalse(self.pending.apply(self.signature))
+            errors.write.assert_called()
         verify(self.original)
+
+    def events(self):
+        return [item["event"] for item in self.roster.history()]
+
+    def test_history_survives_revocation_and_reopen(self):
+        self.assertTrue(self.pending.apply(self.signature))
+        self.assertFalse(self.pending.apply(self.signature))
+        self.roster.revoke("alice")
+        reopened = Roster(self.original, self.roster.directory)
+        rows = reopened.history()
+        self.assertEqual(
+            self.events(), ["enrolled", "requested", "approved", "applied", "revoked"]
+        )
+        self.assertEqual(
+            [r["sequence"] for r in rows], sorted({r["sequence"] for r in rows})
+        )
+        for row in rows:
+            self.assertEqual(row["reviewer"], "alice")
+            self.assertEqual(row["fingerprint"], self.pending.reviewer)
+            self.assertTrue(row["recorded_at"].endswith("+00:00"))
+        for row in rows[1:4]:
+            self.assertEqual(row["request_id"], rows[1]["request_id"])
+            self.assertEqual(
+                row["proposal_sha256"], hashlib.sha256(self.pending.message).hexdigest()
+            )
+        self.assertEqual(Roster(self.work, self.roster.directory).history(), [])
+        for text in (
+            str(self.original),
+            SOURCE,
+            NEW.strip(),
+            "ssh-ed25519",
+            "SSH SIGNATURE",
+            MANDATE["objective"],
+        ):
+            self.assertNotIn(text, json.dumps(rows))
+
+    def test_failed_promotion(self):
+        with patch.object(signed, "promote", side_effect=OSError("SECRET_FAILURE")):
+            self.assertFalse(self.pending.apply(self.signature))
+        self.assertEqual(self.events()[-2:], ["approved", "failed"])
+        self.assertNotIn("SECRET_FAILURE", str(self.roster.history()))
+        verify(self.original)
+
+    def test_interrupted_after_approval(self):
+        with (
+            patch.object(signed, "promote", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.pending.apply(self.signature)
+        self.assertEqual(self.events(), ["enrolled", "requested", "approved"])
+        verify(self.original)
+
+    def test_audit_failure_before_edit(self):
+        with self.roster._transaction() as db:
+            db.execute("""CREATE TRIGGER refuse_approval BEFORE INSERT ON review_history
+                       WHEN NEW.event='approved' BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with patch.object(signed, "promote") as promote:
+            self.assertFalse(self.pending.apply(self.signature))
+            promote.assert_not_called()
+        self.assertEqual(self.events()[-1], "unavailable")
+
+    def test_audit_failure_after_edit(self):
+        with self.roster._transaction() as db:
+            db.execute("""CREATE TRIGGER refuse_result BEFORE INSERT ON review_history
+                       WHEN NEW.event='applied' BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with self.assertRaisesRegex(RuntimeError, "outcome could not be recorded"):
+            self.pending.apply(self.signature)
+        self.assertEqual(self.events()[-1], "approved")
+        verify(self.original, fixed=True)
+
+    def test_revoke_and_audit_share_transaction(self):
+        with self.roster._transaction() as db:
+            db.execute("""CREATE TRIGGER refuse_revocation BEFORE INSERT ON review_history
+                       WHEN NEW.event='revoked' BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.roster.revoke("alice")
+        self.assertEqual(self.roster.lookup("alice").fingerprint, self.pending.reviewer)
+        self.assertEqual(self.events(), ["enrolled", "requested"])
+
+    def test_disconnect_recorded_without_approval(self):
+        self.assertFalse(self.pending.apply(b"", refusal="disconnected"))
+        self.assertEqual(self.events(), ["enrolled", "requested", "disconnected"])

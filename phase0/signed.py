@@ -17,7 +17,7 @@ from . import combined, https
 from .fixture import MANDATE, SOURCE, verify
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
-from .reviewers import Roster
+from .reviewers import EnrollmentChanged, Roster
 
 NAMESPACE = "airsign-fixture-approval-v1"
 LIMIT = 4096
@@ -65,6 +65,7 @@ class Pending:
         self._lock = threading.Lock()
         self._used = False
         self._message = self._snapshot()
+        self._review = roster.request(self._grant, self._run, self._message)
         self._deadline = time.monotonic() + TIMEOUT
 
     def _snapshot(self):
@@ -89,24 +90,67 @@ class Pending:
     def message(self):
         return self._message
 
-    def apply(self, signature):
+    def _refuse(self, reason):
+        try:
+            self._roster.record(self._review, reason)
+        except (OSError, sqlite3.Error, ValueError):
+            print("Review history unavailable. No edit attempted.", file=sys.stderr)
+        return False
+
+    def apply(self, signature, *, refusal=None):
         with self._lock:
             if self._used:
                 return False
             self._used = True
+        if refusal is not None:
+            if refusal not in {"rejected", "timeout", "disconnected", "unavailable"}:
+                raise ValueError("Invalid refusal")
+            return self._refuse(refusal)
         try:
             if time.monotonic() >= self._deadline:
-                return False
+                return self._refuse("expired")
             if not valid_signature(self._grant.public, self._message, signature):
-                return False
-            if self._snapshot() != self._message or time.monotonic() >= self._deadline:
-                return False
-            with self._roster.authorize(self._grant):
+                return self._refuse("invalid_signature")
+            if self._snapshot() != self._message:
+                return self._refuse("changed")
+        except ValueError:
+            return self._refuse("changed")
+        except (OSError, subprocess.SubprocessError):
+            return self._refuse("unavailable")
+
+        # Commit the decision before the edit so a crash leaves an open outcome.
+        try:
+            with self._roster.authorize(self._grant) as db:
                 if time.monotonic() >= self._deadline:
+                    self._roster.transition(db, self._review, "expired")
                     return False
-                return promote(self._original, self._work, approved=True)
-        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
-            return False
+                self._roster.transition(db, self._review, "approved")
+        except EnrollmentChanged:
+            return self._refuse("enrollment_changed")
+        except (OSError, ValueError, sqlite3.Error):
+            return self._refuse("unavailable")
+
+        attempted = False
+        try:
+            with self._roster.authorize(self._grant) as db:
+                if time.monotonic() >= self._deadline:
+                    self._roster.transition(db, self._review, "stopped")
+                    return False
+                attempted = True
+                try:
+                    applied = promote(self._original, self._work, approved=True)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    applied = False
+                self._roster.transition(
+                    db, self._review, "applied" if applied else "failed"
+                )
+                return applied
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            if attempted:
+                raise RuntimeError(
+                    "Edit outcome could not be recorded. Inspect before retrying."
+                ) from exc
+            return self._refuse("stopped")
 
 
 def disposable_key(directory, name):
@@ -168,6 +212,25 @@ def trial():
                 raise RuntimeError("Expected exactly one promotion")
             verify(original, fixed=True)
             print("PASS signed edit | applied once | replay rejected")
+            history = Roster(Path.cwd(), Path(tmp) / "state").history()
+            if [row["event"] for row in history] != [
+                "enrolled",
+                "requested",
+                "invalid_signature",
+                "requested",
+                "invalid_signature",
+                "requested",
+                "requested",
+                "invalid_signature",
+                "revoked",
+                "enrolled",
+                "enrollment_changed",
+                "requested",
+                "approved",
+                "applied",
+            ]:
+                raise RuntimeError("Unexpected review history")
+            print("PASS review history | approval and verified result recorded")
 
 
 def read_proof(path):
@@ -195,11 +258,14 @@ def manual(roster, name):
             )
             proof = b""
             try:
-                if read_decision(sys.stdin.fileno(), TIMEOUT) == "approved":
+                decision = read_decision(sys.stdin.fileno(), TIMEOUT)
+                if decision == "approved":
                     proof = read_proof(request.with_suffix(".json.sig"))
             except (AttributeError, OSError, ValueError, KeyboardInterrupt):
-                pass
-            approved = pending.apply(proof)
+                decision = "unavailable"
+            approved = pending.apply(
+                proof, refusal=None if decision == "approved" else decision
+            )
             verify(original, fixed=approved)
             print("Applied" if approved else "Rejected", pending.reviewer)
             return 0 if approved else 1
@@ -211,6 +277,7 @@ def main():
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list")
+    commands.add_parser("history")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
         command.add_argument("name")
@@ -223,6 +290,10 @@ def main():
     try:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         roster = Roster(Path.cwd(), state / "airsign-review-fixture")
+        if args.command == "history":
+            for event in roster.history():
+                print(json.dumps(event, sort_keys=True))
+            return 0
         if args.command == "review":
             return manual(roster, args.name)
         if args.command == "enroll":

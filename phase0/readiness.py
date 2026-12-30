@@ -21,7 +21,7 @@ PROFILES = {
     "combined": ("CLI in filesystem sandbox", 4),
     "network": ("Local provider broker", 7),
     "https": ("HTTPS and broker credentials", 4),
-    "signed": ("One-use signed review", 5),
+    "signed": ("One-use signed review", 6),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
