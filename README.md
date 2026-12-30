@@ -57,6 +57,22 @@ The local-v1 policy uses exact file names. Exclusions include descendant paths. 
 
 This is a simulation. Usage comes from the operator. The preview does not reserve budget, inspect filesystem links, grant approval or execute an action.
 
+## Record and replay a simulation
+
+Start a fresh session with the sample mandate. Use its session ID and current revision. Copy the returned action ID into the second command if the outcome is `allow`.
+
+```bash
+uv run --offline --locked airsign session propose SESSION_ID read src/normalize.py --expected-revision 1
+uv run --offline --locked airsign session finish SESSION_ID ACTION_ID succeeded
+uv run --offline --locked airsign session replay SESSION_ID
+```
+
+Each proposal consumes one simulated action, including denied attempts. Elapsed time starts at session creation and includes idle time. Revising a mandate preserves both counters and closes earlier proposals to further results. Preview leaves the timeline unchanged.
+
+An allowed proposal accepts one operator-reported result of `succeeded`, `failed` or `skipped`. Review and deny decisions only accept `skipped`. A missing result means no outcome was reported. These commands never execute a tool, approve a change or verify that work happened.
+
+Replay prints one JSON event per line in session sequence order across revisions. It reads saved decisions without evaluating them again. Receipts include IDs, timestamps, operation category, usage, policy version, risk, outcome and rule ID. They omit target paths, command text, tool output and free-form explanations. Unknown operations appear as `unsupported`. Keep secrets out of CLI arguments, shell history and the separate mandate records. Anyone with write access to the local database can alter its contents.
+
 ## Experiments
 
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
