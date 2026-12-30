@@ -20,6 +20,7 @@ PROFILES = {
     "containment": ("Linux worker and child", 2),
     "combined": ("CLI in filesystem sandbox", 4),
     "network": ("Local provider broker", 7),
+    "https": ("HTTPS and broker credentials", 4),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
@@ -108,20 +109,22 @@ def prerequisites(key, env):
     if env["git"] in ("missing", "unknown"):
         missing.append("Git")
     if (
-        key in {"claude", "restricted", "combined", "network", *REVIEWS}
+        key in {"claude", "restricted", "combined", "network", "https", *REVIEWS}
         and env["claude"] != "2.1.358"
     ):
         missing.append("Claude Code 2.1.358")
+    if key == "https" and not shutil.which("openssl"):
+        missing.append("OpenSSL CLI")
     if key == "codex" and env["codex"] in ("missing", "unknown"):
         missing.append("Codex CLI")
-    if key in {"containment", "combined", "network", *REVIEWS}:
+    if key in {"containment", "combined", "network", "https", *REVIEWS}:
         if env["architecture"] != "x86_64":
             missing.append("x86-64")
         for tool in ("bubblewrap", "worker"):
             if env[tool] in ("missing", "unknown"):
                 missing.append(tool)
         if (
-            key in ("containment", "network", *REVIEWS)
+            key in ("containment", "network", "https", *REVIEWS)
             and not Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
         ):
             missing.append("libseccomp")
@@ -269,7 +272,7 @@ def markdown(data):
         "",
         "- The hook-only design is excluded. A failing hook can expose the protected marker. The restricted workspace and broker are evaluated separately.",
         "- Confirm the first supported adapter and review coverage before enabling it. Codex is a separate diagnostic and cannot qualify through this report.",
-        "- Validate real provider authentication, HTTPS, the execution boundary and a live-model workflow with a human reviewer.",
+        "- The HTTPS trial uses disposable local certificates and keys. Validate live provider authentication, the execution boundary and a live-model workflow with a human reviewer.",
         "- Observe developer sessions and measure approval burden before deciding pilot scope.",
         "",
     ]
