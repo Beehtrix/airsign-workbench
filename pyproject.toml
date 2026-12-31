@@ -29,9 +29,24 @@ target-version = "py312"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E4","E7","E9","F","I","UP","B"]
+select = ["E4","E7","E9","F","I","UP","B","S","SIM","C4","PIE","RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and harnesses assert and start fixed local programs on purpose.
+"tests/**" = ["S101","S603","S607"]
+"scripts/**" = ["S603","S607"]
+"phase0/**" = ["C408","S101","S108","S603","S606","S607","SIM117"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 files = ["runtime", "tests", "scripts"]
+
+[tool.coverage.run]
+branch = true
+source = ["airsign"]
+
+[tool.coverage.report]
+# Raise this as the runtime package grows. It must never go down.
+fail_under = 65
+show_missing = true
