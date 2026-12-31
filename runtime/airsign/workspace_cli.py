@@ -1,0 +1,98 @@
+"""Local session commands."""
+
+import getpass
+import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID
+
+import typer
+from pydantic import ValidationError
+
+from .contracts import Binding, Mandate
+from .registry import Registry, registry
+
+sessions = typer.Typer(
+    help="Record and inspect agent sessions without running tools.",
+    no_args_is_help=True,
+)
+Root = Annotated[
+    Path, typer.Option("--root", help="Exact registered workspace directory.")
+]
+
+
+@contextmanager
+def local(root: Path, *, register: bool = False) -> Iterator[Registry]:
+    try:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        if not state.is_absolute():
+            raise ValueError("XDG_STATE_HOME must be absolute")
+        owner = f"uid:{os.getuid()}" if hasattr(os, "getuid") else getpass.getuser()
+        with registry(
+            state / "airsign" / "registry.sqlite3", root, owner, register=register
+        ) as store:
+            yield store
+    except ValidationError as exc:
+        issues = [
+            ".".join(map(str, e["loc"])) + " " + e["msg"]
+            for e in exc.errors(include_input=False)
+        ]
+        raise typer.BadParameter(" / ".join(issues)) from None
+    except (ValueError, OSError, sqlite3.Error, OverflowError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+def init(root: Root = Path(".")) -> None:
+    """Register a workspace for the local user and print its project ID."""
+    with local(root, register=True) as store:
+        result = store.workspace
+    typer.echo(result.model_dump_json(indent=2))
+
+
+@sessions.command()
+def start(
+    mandate: Path,
+    provider: Annotated[str, typer.Option()],
+    agent: Annotated[str, typer.Option()],
+    root: Root = Path("."),
+) -> None:
+    """Create a session from a JSON mandate."""
+    with local(root) as store:
+        result = store.start(
+            provider, agent, Mandate.model_validate_json(mandate.read_bytes())
+        )
+    typer.echo(result.model_dump_json(indent=2))
+
+
+@sessions.command()
+def show(
+    session_id: UUID,
+    revision: Annotated[int | None, typer.Option(min=1, max=2147483647)] = None,
+    root: Root = Path("."),
+) -> None:
+    """Read a specific revision or the latest one."""
+    with local(root) as store:
+        result = store.get(session_id, revision)
+    typer.echo(result.model_dump_json(indent=2))
+
+
+@sessions.command()
+def revise(
+    session_id: UUID,
+    mandate: Path,
+    project_id: Annotated[UUID, typer.Option()],
+    expected_revision: Annotated[int, typer.Option(min=1, max=2147483647)],
+    root: Root = Path("."),
+) -> None:
+    """Append a mandate revision if the project and current revision match."""
+    with local(root) as store:
+        expected = Binding(
+            project_id=project_id, session_id=session_id, revision=expected_revision
+        )
+        result = store.revise(
+            session_id, expected, Mandate.model_validate_json(mandate.read_bytes())
+        )
+    typer.echo(result.model_dump_json(indent=2))

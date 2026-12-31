@@ -1,0 +1,14 @@
+{
+  "schema_version": "1",
+  "objective": "Normalize whitespace in the sample parser.",
+  "scope": {
+    "read": ["src/normalize.py", "tests/test_normalize.py"],
+    "edit_with_review": ["src/normalize.py"],
+    "exclude": [".env", ".git"]
+  },
+  "limits": {"max_actions": 12, "max_seconds": 300},
+  "success_criteria": [
+    "Repeated whitespace collapses to a single space.",
+    "Only src/normalize.py changes."
+  ]
+}

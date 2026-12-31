@@ -2,7 +2,7 @@
 
 Give developers a way to see what a coding agent intends to do, control consequential actions before they happen and review the evidence afterwards.
 
-**Phase 1 development · 0.1.0.dev0** · The installable CLI checks the local environment. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
+**Phase 1 development · 0.1.0.dev0** · The CLI checks the local environment and records workspace sessions and mandates. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
 
 ## Quick start
 
@@ -19,6 +19,29 @@ bash scripts/check-wheel.sh
 Use `airsign doctor --json` inside the environment for machine-readable results. The command reports the installed version, Python version and whether Git is on PATH. It returns exit 1 if Git is missing. No agent CLI, model account or API key is required.
 
 The project name is `airsign-workbench`. The package and executable are both `airsign`. See [contributor setup](CONTRIBUTING.md) for packaging and CI details.
+
+## Record a session
+
+Run the following from the checkout after setup. The provider and agent names are local labels. This example records the task without contacting a provider.
+
+```bash
+uv run --offline --locked airsign init
+uv run --offline --locked airsign session start examples/mandate.json --provider local --agent reviewer
+```
+
+Copy the project and session UUIDs from the returned binding. Substitute those values for PROJECT_ID and SESSION_ID below. Change the objective or limits in a copy of the sample mandate before submitting a revision.
+
+```bash
+uv run --offline --locked airsign session show SESSION_ID
+uv run --offline --locked airsign session revise SESSION_ID revised.json --project-id PROJECT_ID --expected-revision 1
+uv run --offline --locked airsign session show SESSION_ID --revision 1
+```
+
+Use the same working directory for each command or pass `--root PATH` to each. The workspace ID follows the canonical directory path. Each start creates independent session and agent instance IDs. Revisions append to the session history. If the expected revision is stale, reload the session and review the changes before retrying.
+
+The [sample mandate](examples/mandate.json) declares literal relative paths, exclusions, action and time limits, and success criteria. The CLI validates and stores these declarations. Policy enforcement and execution are pending. Path checks are syntactic and do not resolve file links.
+
+On Linux the local registry is stored as plain SQLite data in `$XDG_STATE_HOME/airsign/registry.sqlite3` or `~/.local/state/airsign/registry.sqlite3`. It includes the owner identifier, absolute project path and full mandate history. Keep credentials out of mandate files. IDs identify records and do not authenticate users.
 
 ## Experiments
 
