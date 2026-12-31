@@ -78,11 +78,31 @@ Replay prints one JSON event per line in session sequence order across revisions
 
 ## Local adapter check
 
-On Linux, run `uv run --locked --offline python scripts/check_adapter.py` after setup. This starts a private decision process for a new simulation session, records a decision before a fixed sample read and checks for its matching result after the process exits. The temporary workspace is deleted. The same check runs against the installed wheel in `bash scripts/check-wheel.sh`.
+On Linux, run `uv run --locked --offline python scripts/check_adapter.py` after setup. This starts a private decision process for a fresh simulation session, copies one allowed sample into a temporary directory and changes the copy. The check verifies that an excluded sibling was absent, the original kept its bytes and the read result survived daemon shutdown. Both temporary trees are removed. The same check runs against the installed wheel in `bash scripts/check-wheel.sh`.
 
 The packaged `airsign.daemon` module accepts an ordered plan from a trusted local broker. The broker sends a digest for each expected request over an inherited socket. The daemon commits the policy proposal before replying. The broker must hold `delivery_guard` during delivery and verify any review signature independently. A journal supplied by the broker records observations before acknowledgment. The guard holds the registry write lock, so journal callbacks during delivery must use separate storage. Only a successful read with an unchanged file check can advance to another step.
 
 A failed exchange stops the adapter. A missing acknowledgment can mean that a write committed before the connection broke. Inspect history instead of retrying. The daemon has no listening port, provider credentials or agent launcher. The scripted broker and its separate evidence store remain experimental.
+
+### Disposable scratch files
+
+On Linux the trusted controller can call `airsign.scratch.project_files` with a fresh session, an external registry database, the canonical workspace root and a tuple of 1–32 distinct, exact relative paths. Use `project_file` for a single name. Each file requires its own read grant and consumes one action, even when listed for edit review.
+
+```python
+from airsign.scratch import project_files
+
+with project_files(session, database, root, ("src/app.py", "tests/test_app.py")) as batch:
+    # Only these copies are available in batch.directory.
+    batch.verify_current()  # Raises if the session or original metadata is stale.
+```
+
+The daemon records a decision before the controller opens each source. Denials produce a skipped read and unsafe or unstable inputs produce a failed read. Earlier successful reads remain in the history. No partial directory is returned. A lost acknowledgment may leave incomplete evidence, so discard the session after interruption.
+
+The controller walks each component without following links and accepts only regular files up to 1 MiB with one hard link. It checks the copied bytes and keeps each original digest and file version in memory. Before yielding, it checks every result, the session and original metadata again. Later calls to `verify_current()` compare device, inode, size, change time and link count without rereading file contents. This is a point-in-time check. It cannot guarantee an atomic snapshot or authorize a write.
+
+The private directory sits beside the registry and is removed on context exit. Changes to copies are never written back. See [the wheel check](scripts/check_adapter.py) for a complete example.
+
+Use a trusted state directory and a stable local filesystem with procfs. The controller does not isolate arbitrary processes, prevent concurrent edits after the check, police mount points or clean up after a forced process kill. No Git metadata is copied and no agent is launched.
 
 ## Experiments
 
