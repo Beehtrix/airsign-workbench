@@ -27,6 +27,10 @@ def registry(
             db.execute("""CREATE TABLE IF NOT EXISTS sessions(
               project TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
               record TEXT NOT NULL, PRIMARY KEY(project,id,revision))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS receipts(
+              project TEXT NOT NULL, session TEXT NOT NULL, sequence INTEGER NOT NULL,
+              action TEXT NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL,
+              PRIMARY KEY(project,session,sequence), UNIQUE(project,session,action,kind))""")
             row = db.execute(
                 "SELECT owner,id FROM projects WHERE root=?", (str(root),)
             ).fetchone()

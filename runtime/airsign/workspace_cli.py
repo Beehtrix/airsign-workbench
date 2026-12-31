@@ -121,3 +121,56 @@ def preview(
         usage = Usage(actions_used=actions_used, elapsed_seconds=elapsed_seconds)
         decision = evaluate(session, request, usage, policy_version=VERSION)
     typer.echo(decision.model_dump_json(indent=2))
+
+
+@sessions.command()
+def propose(
+    session_id: UUID,
+    operation: str,
+    path: str,
+    expected_revision: Annotated[int, typer.Option(min=1)],
+    root: Root = Path("."),
+) -> None:
+    """Record a simulated decision without reading or changing the target."""
+    from .policy import Request
+    from .receipts import propose as record
+
+    with local(root) as store:
+        session = store.get(session_id, expected_revision)
+        event = record(
+            store,
+            Request(
+                binding=session.binding,
+                agent_instance_id=session.agent.instance_id,
+                operation=operation,
+                path=path,
+            ),
+        )
+    typer.echo(event.model_dump_json(indent=2))
+
+
+@sessions.command()
+def finish(
+    session_id: UUID, action_id: UUID, result: str, root: Root = Path(".")
+) -> None:
+    """Report a simulated outcome (succeeded, failed or skipped)."""
+    from pydantic import TypeAdapter
+
+    from .receipts import Result, complete
+
+    with local(root) as store:
+        event = complete(
+            store, session_id, action_id, TypeAdapter(Result).validate_python(result)
+        )
+    typer.echo(event.model_dump_json(indent=2))
+
+
+@sessions.command()
+def replay(session_id: UUID, root: Root = Path(".")) -> None:
+    """Print recorded simulation events in order as JSON Lines."""
+    from .receipts import replay as history
+
+    with local(root) as store:
+        events = history(store, session_id)
+    for event in events:
+        typer.echo(event.model_dump_json())
