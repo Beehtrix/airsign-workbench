@@ -4,12 +4,24 @@ Start with a short description of the problem and the expected behaviour. Use a 
 
 Keep credentials, private code and raw agent transcripts out of issues and pull requests. Report sensitive defects to the maintainer privately.
 
+## Ground rules
+
+These are product boundaries. Raise an issue and get agreement before a change that crosses one.
+
+- **Synthetic or disposable data only** in experiments, tests, issues and PRs.
+- **Deny by default.** Missing or stale information never allows an action.
+- **Protected mode and agent execution stay disabled** until the maintainer decides otherwise.
+- **Claim only what is enforced.** A planned or simulated control is never described as protection.
+- **Keep `phase0/` out of the wheel.**
+
+A change is finished when it meets the [definition of done](docs/definition-of-done.md).
+
 ## Local development
 
 Use Linux with Git, Python 3.12 and uv 0.13.15. A Windows contributor can use a Linux environment, but Windows and WSL support have not been verified. Start from a fresh clone or the extracted repository. The ZIP also includes a Git bundle. Run `git clone airsign-workbench.bundle workbench-clone` beside the bundle to restore history.
 
-1. Run `uv sync --locked` once to populate the environment. For a warm cache and existing interpreter use `uv sync --locked --offline`.
-2. Run `uv run --locked --offline python scripts/check.py` before opening a PR. This runs Ruff, formatting, strict mypy, a lighter mypy pass over `phase0/`, pytest, Phase 0 unit tests, the disposable fixture, and installed CLI smoke tests. The fixture first confirms an intentional assertion failure and then applies a known fix to temporary files.
+1. Run `bash scripts/bootstrap.sh`, or `uv sync --locked`, once to populate the environment. For a warm cache and existing interpreter use `uv sync --locked --offline`.
+2. Run `uv run --locked --offline python scripts/check.py` before opening a PR. This runs Ruff, formatting, strict mypy, a lighter mypy pass over `phase0/`, pytest, Phase 0 unit tests, the disposable fixture, a Markdown link check and installed CLI smoke tests. The fixture first confirms an intentional assertion failure and then applies a known fix to temporary files.
 3. Run `bash scripts/check-wheel.sh` to build a wheel and install it in a temporary environment with runtime dependencies only. It checks both entry points outside the repository. To keep a wheel locally use `uv build --wheel --offline --no-build-isolation`.
 4. Keep source in `runtime/airsign/`, package tests in `tests/` and disposable integration experiments in `phase0/`. For dependency changes commit both pyproject.toml and uv.lock. The wheel should include only the runtime package and metadata.
 
@@ -17,7 +29,7 @@ Use Linux with Git, Python 3.12 and uv 0.13.15. A Windows contributor can use a 
 
 - Branch from `main`. Name it `feat/…`, `fix/…`, `docs/…` or `chore/…` plus a few words.
 - Open an issue first for anything beyond a small fix.
-- Fill in the pull request template. Keep drafts as draft PRs until they are ready.
+- Fill in the pull request template. Add a line under *Unreleased* in the [changelog](CHANGELOG.md) for anything a user or reviewer would notice. Keep drafts as draft PRs until they are ready.
 - If your work depends on another open PR, target that branch and say so. Retarget to `main` after the parent merges.
 
 ## Review and merge
@@ -27,7 +39,8 @@ Nothing reaches `main` without a pull request that the maintainer has approved. 
 - The `ci-ok` check must pass, and CodeQL must report no new errors or high severity alerts.
 - A new push dismisses earlier approval.
 - Resolve every review thread before merging.
-- Do not force-push `main`. Use a merge commit for a PR that has other PRs stacked on it.
+- `main` takes squash merges only, from a branch that is up to date with `main`. The PR title becomes the commit message.
+- After a squash merge, rebase any PR that was stacked on the merged branch.
 
 The rules live in [main.json](.github/rulesets/main.json). Editing that file does not change GitHub by itself. The maintainer imports it under Settings, Rules, Rulesets.
 
@@ -44,6 +57,8 @@ The rules live in [main.json](.github/rulesets/main.json). Editing that file doe
 | ci-ok | Passes only when the jobs above pass. This is the required check |
 
 CI installs tools and dependencies from the network, and runs the weekly audit even without a new commit. The tests use local loopback sockets for fake endpoints. They do not contact a model provider or require credentials. Offline mode is a dependency setting, not an OS network sandbox.
+
+If a workflow fails on `main`, the failure watcher opens an issue and closes it after the next success.
 
 Dependabot proposes updates for locked dependencies and actions. Tool versions written inside [ci.yml](.github/workflows/ci.yml) (uv, coverage, pip-audit, gitleaks, actionlint, zizmor) are updated by hand, with the new checksum where there is one.
 

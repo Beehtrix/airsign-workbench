@@ -3,7 +3,9 @@ name = "airsign-workbench"
 version = "0.1.0.dev0"
 description = "Local controls for AI coding workflows"
 requires-python = ">=3.12"
-dependencies = ["typer>=0.16,<1"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = ["pydantic>=2.11,<3", "typer>=0.16,<1"]
 classifiers = ["Private :: Do Not Upload"]
 
 [project.scripts]
@@ -50,7 +52,6 @@ branch = true
 source = ["airsign"]
 
 [tool.coverage.report]
-# Set low enough for the session commands to land in stages. Raise to 85 once
-# the workspace, policy and receipt changes are on main.
-fail_under = 55
+# A few points under the measured figure. It must never go down.
+fail_under = 85
 show_missing = true

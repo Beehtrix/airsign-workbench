@@ -8,11 +8,17 @@ from typing import Annotated
 
 import typer
 
+from .workspace_cli import init, sessions
+
 app = typer.Typer(
     invoke_without_command=True,
     add_completion=False,
     help="AirSign Workbench local development tools.",
 )
+
+
+app.command()(init)
+app.add_typer(sessions, name="session")
 
 
 @app.callback()

@@ -6,9 +6,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 5
     groups:
       python:
-        patterns: ["*"]
+        update-types: [minor, patch]
     ignore:
       # Kept in step with the uv version that CI installs. Update both by hand.
       - dependency-name: uv_build
@@ -18,6 +19,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 5
     groups:
       actions:
-        patterns: ["*"]
+        update-types: [minor, patch]

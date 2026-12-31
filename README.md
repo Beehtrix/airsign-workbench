@@ -1,8 +1,11 @@
 # AirSign Workbench
 
+[![CI](https://github.com/abhinavtie2008/airsign-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavtie2008/airsign-workbench/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Give developers a way to see what a coding agent intends to do, control consequential actions before they happen and review the evidence afterwards.
 
-**Phase 1 development · 0.1.0.dev0** · The installable CLI checks the local environment. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
+**Phase 1 development · 0.1.0.dev0** · The CLI checks the local environment and records workspace sessions and mandates. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
 
 ## Quick start
 
@@ -20,8 +23,67 @@ Use `airsign doctor --json` inside the environment for machine-readable results.
 
 The project name is `airsign-workbench`. The package and executable are both `airsign`. See [contributor setup](CONTRIBUTING.md) for packaging and CI details.
 
+## Record a session
+
+Run the following from the checkout after setup. The provider and agent names are local labels. This example records the task without contacting a provider.
+
+```bash
+uv run --offline --locked airsign init
+uv run --offline --locked airsign session start examples/mandate.json --provider local --agent reviewer
+```
+
+Copy the project and session UUIDs from the returned binding. Substitute those values for PROJECT_ID and SESSION_ID below. Change the objective or limits in a copy of the sample mandate before submitting a revision.
+
+```bash
+uv run --offline --locked airsign session show SESSION_ID
+uv run --offline --locked airsign session revise SESSION_ID revised.json --project-id PROJECT_ID --expected-revision 1
+uv run --offline --locked airsign session show SESSION_ID --revision 1
+```
+
+Use the same working directory for each command or pass `--root PATH` to each. The workspace ID follows the canonical directory path. Each start creates independent session and agent instance IDs. Revisions append to the session history. If the expected revision is stale, reload the session and review the changes before retrying.
+
+The [sample mandate](examples/mandate.json) declares literal relative paths, exclusions, action and time limits, and success criteria. The CLI validates and stores these declarations. Policy enforcement and execution are pending. Path checks are syntactic and do not resolve file links.
+
+On Linux the local registry is stored as plain SQLite data in `$XDG_STATE_HOME/airsign/registry.sqlite3` or `~/.local/state/airsign/registry.sqlite3`. It includes the owner identifier, absolute project path and full mandate history. Keep credentials out of mandate files. IDs identify records and do not authenticate users.
+
+## Preview a policy decision
+
+Use the session ID from the sample above. Enter the number of actions already used and elapsed seconds to simulate a point in the session.
+
+```bash
+uv run --offline --locked airsign session preview SESSION_ID edit src/normalize.py --actions-used 0 --elapsed-seconds 10
+```
+
+The sample returns `review` with medium risk and rule `edit.listed`. Reading that same file returns `allow` with low risk. When the 12-action budget is exhausted, both operations return `deny` with high risk.
+
+The local-v1 policy uses exact file names. Exclusions include descendant paths. The policy denies unsupported operations, unknown policy versions, mismatched identities, exhausted limits, invalid paths, Git metadata and environment files. The decision records the rule, reason, usage, session binding and proposed action. A successful CLI exit indicates a completed preview. Inspect the JSON outcome to see the decision.
+
+This is a simulation. Usage comes from the operator. The preview does not reserve budget, inspect filesystem links, grant approval or execute an action.
+
+## Record and replay a simulation
+
+Start a fresh session with the sample mandate. Use its session ID and current revision. Copy the returned action ID into the second command if the outcome is `allow`.
+
+```bash
+uv run --offline --locked airsign session propose SESSION_ID read src/normalize.py --expected-revision 1
+uv run --offline --locked airsign session finish SESSION_ID ACTION_ID succeeded
+uv run --offline --locked airsign session replay SESSION_ID
+```
+
+Each proposal consumes one simulated action, including denied attempts. Elapsed time starts at session creation and includes idle time. Revising a mandate preserves both counters and closes earlier proposals to further results. Preview leaves the timeline unchanged.
+
+An allowed proposal accepts one operator-reported result of `succeeded`, `failed` or `skipped`. Review and deny decisions only accept `skipped`. A missing result means no outcome was reported. These commands never execute a tool, approve a change or verify that work happened.
+
+Replay prints one JSON event per line in session sequence order across revisions. It reads saved decisions without evaluating them again. Receipts include IDs, timestamps, operation category, usage, policy version, risk, outcome and rule ID. They omit target paths, command text, tool output and free-form explanations. Unknown operations appear as `unsupported`. Keep secrets out of CLI arguments, shell history and the separate mandate records. Anyone with write access to the local database can alter its contents.
+
 ## Experiments
 
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
 
 The installed package lives in `runtime/airsign/`. The experimental harness lives in `phase0/` and is excluded from the wheel.
+
+## Contributing and license
+
+Start with the [contributor guide](CONTRIBUTING.md). Report vulnerabilities as described in the [security policy](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

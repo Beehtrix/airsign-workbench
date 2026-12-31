@@ -1,6 +1,15 @@
 ## Summary
 
-<!-- What changes, and why. Link the issue: "Closes #123". -->
+<!-- What changes, and why. -->
+
+Related issue: <!-- "Closes #123", or "none: small fix" -->
+
+## Type of change
+
+- [ ] Bug fix
+- [ ] New feature
+- [ ] Docs, configuration or tooling
+- [ ] Dependency update
 
 ## Changes and user impact
 
@@ -12,15 +21,17 @@
 
 <!-- Does this touch permissions, approvals, the sandbox, credentials, stored data or CI? Write "none" if not. -->
 
-## Coverage limits and recovery
+## Coverage limits and rollback
 
-<!-- What is not covered, and how to undo the change if it goes wrong. -->
+<!-- What is not covered. How to undo this, and anything that cannot be undone. -->
 
 ## Checklist
 
 - [ ] One focused change, with tests for new behaviour
 - [ ] `uv run --locked --offline python scripts/check.py` passes
-- [ ] Updated relevant documentation
+- [ ] Updated relevant documentation and added a changelog line if users or reviewers would notice
+- [ ] Meets the [definition of done](https://github.com/abhinavtie2008/airsign-workbench/blob/main/docs/definition-of-done.md), or says which line does not
+- [ ] No claim of protection that the code does not enforce
 - [ ] Checked for secrets and private data
 - [ ] Dependency changes include both `pyproject.toml` and `uv.lock`
 - [ ] Stacked PR: the parent PR is named above

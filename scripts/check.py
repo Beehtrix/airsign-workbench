@@ -25,6 +25,7 @@ def main() -> None:
         [python, "-m", "pytest", "-q"],
         [python, "-m", "unittest", "discover", "-q"],
         [python, "-m", "phase0.fixture"],
+        [python, "scripts/check_doc_links.py"],
         ["airsign", "--version"],
         ["airsign", "doctor", "--json"],
     ]:
