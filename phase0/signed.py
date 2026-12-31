@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import combined, https
+from . import combined, https, recovery
 from .fixture import MANDATE, SOURCE, verify
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
@@ -118,12 +118,17 @@ class Pending:
         except (OSError, subprocess.SubprocessError):
             return self._refuse("unavailable")
 
+        with recovery.controller_lock(self._roster.directory):
+            return self._execute()
+
+    def _execute(self):
         # Commit the decision before the edit so a crash leaves an open outcome.
         try:
             with self._roster.authorize(self._grant) as db:
                 if time.monotonic() >= self._deadline:
                     self._roster.transition(db, self._review, "expired")
                     return False
+                recovery.prepare(db, self._review, self._original)
                 self._roster.transition(db, self._review, "approved")
         except EnrollmentChanged:
             return self._refuse("enrollment_changed")
@@ -278,6 +283,7 @@ def main():
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list")
     commands.add_parser("history")
+    commands.add_parser("recover")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
         command.add_argument("name")
@@ -290,6 +296,10 @@ def main():
     try:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         roster = Roster(Path.cwd(), state / "airsign-review-fixture")
+        if args.command == "recover":
+            for result in roster.recover():
+                print(json.dumps(result, sort_keys=True))
+            return 0
         if args.command == "history":
             for event in roster.history():
                 print(json.dumps(event, sort_keys=True))

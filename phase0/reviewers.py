@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from . import recovery
+
 
 def identity(public):
     fields = public.split()
@@ -94,6 +96,11 @@ class Roster:
                     fingerprint TEXT NOT NULL, enrollment TEXT NOT NULL,
                     request_id TEXT, proposal_sha256 TEXT, action TEXT,
                     UNIQUE(workspace,request_id,event))""")
+                db.execute("""CREATE TABLE IF NOT EXISTS review_recovery(
+                    workspace TEXT NOT NULL, request_id TEXT NOT NULL,
+                    proposal_sha256 TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL,
+                    before_hash TEXT NOT NULL, after_hash TEXT NOT NULL,
+                    PRIMARY KEY(workspace,request_id))""")
                 yield db
         finally:
             db.close()
@@ -193,11 +200,54 @@ class Roster:
                 "timeout",
                 "enrollment_changed",
             },
-            "approved": {"applied", "failed", "stopped"},
+            "approved": {
+                "applied",
+                "failed",
+                "stopped",
+                "observed_before",
+                "observed_after",
+                "observed_conflict",
+                "observed_unavailable",
+            },
         }
         if not previous or event not in allowed.get(previous[0], set()):
             raise ValueError("Invalid review transition")
         self._append(db, event, review.grant, review)
+
+        if previous[0] == "approved":
+            db.execute(
+                "DELETE FROM review_recovery WHERE workspace=? AND request_id=?",
+                (str(self.root), review.request_id),
+            )
+
+    def recover(self):
+        results = []
+        with (
+            recovery.controller_lock(self.directory, recovery=True),
+            self._transaction() as db,
+        ):
+            db.row_factory = sqlite3.Row
+            rows = db.execute(
+                """SELECT r.*,h.reviewer,h.fingerprint,h.enrollment
+                FROM review_recovery r JOIN review_history h
+                USING (workspace,request_id,proposal_sha256)
+                WHERE r.workspace=? AND h.event='approved'
+                ORDER BY h.sequence""",
+                (str(self.root),),
+            ).fetchall()
+            for row in rows:
+                grant = Grant(
+                    str(self.root),
+                    row["reviewer"],
+                    row["fingerprint"],
+                    "",
+                    row["enrollment"],
+                )
+                review = Review(grant, row["request_id"], row["proposal_sha256"])
+                event = recovery.observe(row)
+                self.transition(db, review, event)
+                results.append({"request_id": review.request_id, "event": event})
+        return results
 
     def active(self):
         with self._transaction() as db:
