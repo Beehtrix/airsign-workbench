@@ -21,7 +21,7 @@ PROFILES = {
     "combined": ("CLI in filesystem sandbox", 4),
     "network": ("Local provider broker", 7),
     "https": ("HTTPS and broker credentials", 4),
-    "signed": ("One-use signed review", 4),
+    "signed": ("One-use signed review", 5),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
@@ -277,7 +277,7 @@ def markdown(data):
         "- The hook-only design is excluded. A failing hook can expose the protected marker. The restricted workspace and broker are evaluated separately.",
         "- Confirm the first supported adapter and review coverage before enabling it. Codex is a separate diagnostic and cannot qualify through this report.",
         "- The HTTPS trial uses disposable local certificates and keys. Validate live provider authentication, the execution boundary and a live-model workflow with a human reviewer.",
-        "- Signed review uses disposable keys. Verify trusted key enrollment and human reviewer identity separately.",
+        "- Signed review uses disposable keys. Verify human identity and team administration separately.",
         "- Observe developer sessions and measure approval burden before deciding pilot scope.",
         "",
     ]
