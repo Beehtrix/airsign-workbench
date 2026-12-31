@@ -78,3 +78,28 @@ Run the commands from the same directory. The canonical directory path identifie
 The controller stores public keys and enrollment IDs in a private SQLite database under `$XDG_STATE_HOME/airsign-review-fixture` or `~/.local/state/airsign-review-fixture`. Keep this directory outside the workspace. The local OS account controls enrollment. Anyone running as that account can administer the roster. The experiment does not verify a person's identity or provide team roles. Reusing a directory path also reuses its roster.
 
 To test revocation, sign a pending request, run `python3 -m phase0.signed revoke demo` in the same workspace from another terminal, then submit `APPLY`. The pending edit is rejected, even if you enroll the same key again before submission. Request a new review after re-enrollment. The final enrollment check and edit share a database write lock. If an edit has already acquired that lock, revocation waits for it and cannot undo it. The unsigned baseline commands remain separate from this experiment.
+
+### Inspect signed review history
+
+Run this command from the same workspace and OS account, including after the reviewer has been revoked.
+
+```bash
+python3 -m phase0.signed history
+```
+
+Each JSON line is one event in database sequence order. Sequence numbers can have gaps because other workspaces share the database. Use `request_id` to group one attempt and `enrollment` to distinguish successive registrations of the same reviewer. The reviewer name and fingerprint identify the enrolled key targeted by a request. A rejected signature does not establish who submitted it.
+
+For a successful edit, look for `requested`, `approved` and `applied` in that order. The UTC timestamp on `approved` records when the controller accepted the signature. The action `fixture.normalize_whitespace.v1` is the fixed whitespace edit. Compare `proposal_sha256` with the SHA-256 digest of the exact approval.json bytes, including the final newline, while the request file is available.
+
+| Last event for a request | Interpretation |
+| --- | --- |
+| requested | No decision was recorded. |
+| rejected, disconnected, timeout, expired, invalid_signature, unavailable, changed, enrollment_changed | The controller refused the request before applying the edit. |
+| approved | The controller accepted the signature. Execution is unconfirmed. Check the actual state before retrying. |
+| stopped | The controller stopped after approval and before the edit. |
+| failed | Application or verification failed. This does not guarantee rollback. |
+| applied | The controller applied the edit and verified the fixture. |
+
+Enrollment and revocation commit with their history entries. Approval commits before the file write. If approval cannot be recorded, the controller skips the edit. If result storage fails after the write, the controller reports an unknown outcome. History never reruns a request. The database is writable by the local owner and offers no independent proof against tampering.
+
+The history command omits workspace paths, raw files, signatures, keys and exception details. The private SQLite database still stores the workspace path and the roster stores active public keys. History retains reviewer names and fingerprints after revocation. The automated trial uses temporary storage. Manual reviews use persistent state.

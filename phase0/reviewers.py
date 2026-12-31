@@ -9,6 +9,7 @@ import sqlite3
 import stat
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 
 def identity(public):
@@ -31,6 +32,17 @@ class Grant:
     fingerprint: str
     public: str
     enrollment: str
+
+
+@dataclass(frozen=True)
+class Review:
+    grant: Grant
+    request_id: str
+    proposal_sha256: str
+
+
+class EnrollmentChanged(ValueError):
+    pass
 
 
 class Roster:
@@ -75,6 +87,13 @@ class Roster:
                     workspace TEXT NOT NULL, name TEXT NOT NULL, fingerprint TEXT NOT NULL,
                     public TEXT NOT NULL, enrollment TEXT NOT NULL,
                     PRIMARY KEY(workspace,name), UNIQUE(workspace,fingerprint))""")
+                db.execute("""CREATE TABLE IF NOT EXISTS review_history(
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workspace TEXT NOT NULL, recorded_at TEXT NOT NULL,
+                    event TEXT NOT NULL, reviewer TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL, enrollment TEXT NOT NULL,
+                    request_id TEXT, proposal_sha256 TEXT, action TEXT,
+                    UNIQUE(workspace,request_id,event))""")
                 yield db
         finally:
             db.close()
@@ -83,31 +102,102 @@ class Roster:
         if not re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", name):
             raise ValueError("Expected a lowercase reviewer name")
         fingerprint, canonical = identity(public)
+        grant = Grant(
+            str(self.root), name, fingerprint, canonical, secrets.token_hex(24)
+        )
         with self._transaction() as db:
             try:
                 db.execute(
                     "INSERT INTO reviewers VALUES(?,?,?,?,?)",
-                    (
-                        str(self.root),
-                        name,
-                        fingerprint,
-                        canonical,
-                        secrets.token_hex(24),
-                    ),
+                    (grant.workspace, name, fingerprint, canonical, grant.enrollment),
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Reviewer name or key already enrolled") from None
+            self._append(db, "enrolled", grant)
 
     def revoke(self, name):
         with self._transaction() as db:
-            if (
-                db.execute(
-                    "DELETE FROM reviewers WHERE workspace=? AND name=?",
-                    (str(self.root), name),
-                ).rowcount
-                != 1
-            ):
+            row = db.execute(
+                "DELETE FROM reviewers WHERE workspace=? AND name=? RETURNING *",
+                (str(self.root), name),
+            ).fetchone()
+            if row is None:
                 raise ValueError("Reviewer not enrolled in this workspace")
+            self._append(db, "revoked", Grant(*row))
+
+    def _append(self, db, event, grant, review=None):
+        if grant.workspace != str(self.root):
+            raise ValueError("Workspace mismatch")
+        db.execute(
+            """INSERT INTO review_history(
+            workspace,recorded_at,event,reviewer,fingerprint,enrollment,
+            request_id,proposal_sha256,action) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (
+                grant.workspace,
+                datetime.now(UTC).isoformat(),
+                event,
+                grant.name,
+                grant.fingerprint,
+                grant.enrollment,
+                review.request_id if review else None,
+                review.proposal_sha256 if review else None,
+                "fixture.normalize_whitespace.v1" if review else None,
+            ),
+        )
+
+    def history(self):
+        with self._transaction() as db:
+            db.row_factory = sqlite3.Row
+            return [
+                dict(row)
+                for row in db.execute(
+                    """
+                SELECT sequence,recorded_at,event,reviewer,fingerprint,enrollment,
+                       request_id,proposal_sha256,action
+                FROM review_history WHERE workspace=? ORDER BY sequence""",
+                    (str(self.root),),
+                )
+            ]
+
+    def request(self, grant, request_id, message):
+        review = Review(grant, request_id, hashlib.sha256(message).hexdigest())
+        with self.authorize(grant) as db:
+            self._append(db, "requested", grant, review)
+        return review
+
+    def record(self, review, event):
+        with self._transaction() as db:
+            self.transition(db, review, event)
+
+    def transition(self, db, review, event):
+        previous = db.execute(
+            """SELECT event FROM review_history
+            WHERE workspace=? AND request_id=? AND enrollment=? AND proposal_sha256=?
+            ORDER BY sequence DESC LIMIT 1""",
+            (
+                str(self.root),
+                review.request_id,
+                review.grant.enrollment,
+                review.proposal_sha256,
+            ),
+        ).fetchone()
+        allowed = {
+            "requested": {
+                "approved",
+                "expired",
+                "invalid_signature",
+                "unavailable",
+                "changed",
+                "rejected",
+                "disconnected",
+                "timeout",
+                "enrollment_changed",
+            },
+            "approved": {"applied", "failed", "stopped"},
+        }
+        if not previous or event not in allowed.get(previous[0], set()):
+            raise ValueError("Invalid review transition")
+        self._append(db, event, review.grant, review)
 
     def active(self):
         with self._transaction() as db:
@@ -136,5 +226,5 @@ class Roster:
                 (str(self.root), grant.name),
             ).fetchone()
             if row is None or Grant(*row) != grant:
-                raise ValueError("Reviewer enrollment changed")
-            yield
+                raise EnrollmentChanged("Reviewer enrollment changed")
+            yield db
