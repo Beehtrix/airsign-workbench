@@ -15,9 +15,12 @@ from .restricted import inspect, project, promote
 from .review import review
 
 
-def command(original, work, url, broken):
+def command(original, work, url, broken, *, broker_cert=None, ticket=None):
     # Only the temporary loopback provider is permitted by this harness.
-    match = re.fullmatch(r"http://127[.]0[.]0[.]1:([0-9]{1,5})", url)
+    if (broker_cert is None) != (ticket is None):
+        raise ValueError("Expected a certificate and a fixture ticket together")
+    scheme = "https" if broker_cert is not None else "http"
+    match = re.fullmatch(scheme + r"://127[.]0[.]0[.]1:([0-9]{1,5})", url)
     if not match or not 0 < int(match[1]) <= 65535:
         raise ValueError("Invalid fixture URL")
     cli = shutil.which("claude")
@@ -47,6 +50,8 @@ def command(original, work, url, broken):
     for name in ("librt.so.1", "libdl.so.2", "libpthread.so.0"):
         lib = LIBDIR + "/" + name
         extra.extend(["--ro-bind", lib, lib])
+    if broker_cert is not None:
+        extra.extend(["--ro-bind", str(broker_cert), "/broker.pem"])
     args[pos:pos] = extra
     env = {
         "PATH": "/bin:/usr/bin",
@@ -58,6 +63,9 @@ def command(original, work, url, broken):
         "DISABLE_AUTOUPDATER": "1",
         "CLAUDE_CODE_DISABLE_NETWORK_LOGGING": "1",
     }
+    if broker_cert is not None:
+        env["NODE_EXTRA_CA_CERTS"] = "/broker.pem"
+        env["ANTHROPIC_API_KEY"] = ticket
     for key, value in env.items():
         args.extend(["--setenv", key, value])
     settings = {}
